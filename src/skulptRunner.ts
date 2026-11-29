@@ -139,7 +139,10 @@ export function runPythonTurtle(
     output: onOutput,
     read: builtinRead,
     __future__: Sk.python3,
-    execLimit: EXEC_LIMIT_MS,
+    // ontimer() is the normal event loop for browser turtle games. Skulpt's
+    // execution limit also counts timer waiting time, so a correct game would
+    // otherwise stop after one minute. Keep the protection for other code.
+    execLimit: /\bontimer\s*\(/.test(code) ? null : EXEC_LIMIT_MS,
   });
   // Размер canvas — реальный размер контейнера на момент запуска, а не
   // фиксированный 800x600: иначе там, где панель уже отдана под задание

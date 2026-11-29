@@ -6,7 +6,7 @@ declare const Sk: {
     output?: (text: string) => void;
     read?: (filename: string) => string;
     __future__?: unknown;
-    execLimit?: number;
+    execLimit?: number | null;
     yieldLimit?: number;
   }): void;
   python3: unknown;
