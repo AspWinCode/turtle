@@ -4,6 +4,8 @@
 declare const Sk: {
   configure(opts: {
     output?: (text: string) => void;
+    inputfun?: (prompt: string) => string;
+    inputfunTakesPrompt?: boolean;
     read?: (filename: string) => string;
     __future__?: unknown;
     execLimit?: number | null;

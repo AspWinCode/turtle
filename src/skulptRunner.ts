@@ -139,6 +139,9 @@ export function runPythonTurtle(
     output: onOutput,
     read: builtinRead,
     __future__: Sk.python3,
+    // Поддержка обычного Python input() через браузерный диалог.
+    inputfun: (prompt: string) => window.prompt(prompt) ?? '',
+    inputfunTakesPrompt: true,
     // ontimer() is the normal event loop for browser turtle games. Skulpt's
     // execution limit also counts timer waiting time, so a correct game would
     // otherwise stop after one minute. Keep the protection for other code.
