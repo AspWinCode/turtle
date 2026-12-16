@@ -18,6 +18,10 @@ Standalone-редактор для задач по черепашьей граф
   bgcolor/...`), а не только то, что явно обёрнуто в блоки. Скрипт вида
   `import turtle; turtle.Screen().setup(...); turtle.write(...)` запускается
   как есть, один в один с настоящим Python.
+- Результат `print()` появляется в панели **Вывод Python** под кодом.
+  Новый запуск очищает предыдущий вывод; рисунок остаётся на отдельном холсте.
+- `input()`, `Screen.textinput()` и `Screen.numinput()` открывают форму
+  прямо в редакторе. Отмена возвращает `None` для двух методов Turtle.
 - Блочный редактор — [Blockly](https://developers.google.com/blockly) с
   категориями «Черепашка», «Перо и цвет», «Прочее» — генерирует тот же
   Python-код (`src/turtleBlocks.ts`, `pythonGenerator`), что можно написать
@@ -36,6 +40,13 @@ Standalone-редактор для задач по черепашьей граф
 npm install
 npm run dev
 ```
+
+Правки вывода можно проверить в браузерном тесте с изолированным iframe.
+Для этого после `npm run build` запусти `npm run preview -- --host 127.0.0.1`,
+а в другом терминале — `python tests/turtle_output_smoke.py` и
+`python tests/turtle_runtime_smoke.py`. Нужны Python
+Playwright и Chromium (`python -m playwright install chromium` или путь к
+существующему Chromium в переменной `CHROMIUM`).
 
 ## Сборка и деплой
 

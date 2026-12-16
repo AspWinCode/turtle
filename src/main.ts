@@ -4,7 +4,10 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { python } from '@codemirror/lang-python';
 
 import { Blockly, pythonGenerator, TURTLE_TOOLBOX } from './turtleBlocks';
-import { runPythonTurtle, PythonRunError } from './skulptRunner';
+import { runPythonTurtle, PythonRunError, resetPythonTurtle } from './skulptRunner';
+import { abortPythonInput, requestPythonInput } from './pythonInput';
+
+import { CODELAB_ORIGIN, restoreEarlierTaskDraft, taskStoragePrefix } from './taskDraft';
 
 import './style.css';
 
@@ -13,8 +16,14 @@ import './style.css';
 // состояние в localStorage (без этого второе открытое задание показывало бы
 // код/рисунок первого). Без параметра (прямое открытие, не из курса) —
 // общий ключ, как раньше.
-const taskId = new URLSearchParams(window.location.search).get('task');
-const STORAGE_PREFIX = taskId ? `turtle:task:${taskId}:` : 'turtle:';
+const taskParams = new URLSearchParams(window.location.search);
+const taskId = taskParams.get('task');
+// Migrate before CodeMirror or Blockly can seed the new task namespace.
+restoreEarlierTaskDraft({
+  storage: localStorage, taskId, rawAliases: taskParams.get('draft_aliases'),
+  embedded: window.parent !== window, referrer: document.referrer,
+});
+const STORAGE_PREFIX = taskStoragePrefix(taskId);
 const STORAGE_BLOCKS = `${STORAGE_PREFIX}blocks-xml`;
 const STORAGE_CODE = `${STORAGE_PREFIX}code`;
 
@@ -27,6 +36,9 @@ type Mode = 'blocks' | 'code';
 const blocklyDiv = document.getElementById('blockly-editor') as HTMLDivElement;
 const codeDiv = document.getElementById('code-editor') as HTMLDivElement;
 const targetDiv = document.getElementById(TARGET_ID) as HTMLDivElement;
+const outputPane = document.getElementById('python-output') as HTMLElement;
+const outputEmpty = document.getElementById('python-output-empty') as HTMLParagraphElement;
+const outputLog = document.getElementById('python-output-log') as HTMLPreElement;
 const statusBar = document.getElementById('status-bar') as HTMLDivElement;
 const runBtn = document.getElementById('run-btn') as HTMLButtonElement;
 const stopBtn = document.getElementById('stop-btn') as HTMLButtonElement;
@@ -111,6 +123,7 @@ function setMode(next: Mode) {
   const isBlocks = mode === 'blocks';
   blocklyDiv.style.display = isBlocks ? 'block' : 'none';
   codeDiv.style.display = isBlocks ? 'none' : 'block';
+  outputPane.hidden = isBlocks;
   modeBlocksBtn.classList.toggle('active', isBlocks);
   modeCodeBtn.classList.toggle('active', !isBlocks);
   if (isBlocks) Blockly.svgResize(workspace);
@@ -124,6 +137,41 @@ modeCodeBtn.addEventListener('click', () => setMode('code'));
 function setStatus(text: string, isError = false) {
   statusBar.textContent = text;
   statusBar.classList.toggle('error', isError);
+}
+
+// Batch output for programs that print repeatedly, and retain only the last
+// characters so an accidental print loop cannot grow the page without limit.
+const MAX_OUTPUT = 16_384;
+let outputText = '';
+let outputFrame: number | undefined;
+let outputTruncated = false;
+
+function renderOutput() {
+  outputFrame = undefined;
+  const followTail = outputLog.scrollHeight - outputLog.scrollTop - outputLog.clientHeight <= 8;
+  outputLog.textContent = outputTruncated ? `[Начало вывода скрыто]\n${outputText}` : outputText;
+  outputLog.hidden = outputText === '';
+  outputEmpty.hidden = !outputLog.hidden;
+  if (followTail) outputLog.scrollTop = outputLog.scrollHeight;
+}
+
+function appendOutput(text: string) {
+  if (!text) return;
+  const combined = outputText + text;
+  outputTruncated ||= combined.length > MAX_OUTPUT;
+  outputText = combined.slice(-MAX_OUTPUT);
+  outputFrame ??= requestAnimationFrame(renderOutput);
+}
+
+function flushOutput() {
+  if (outputFrame !== undefined) cancelAnimationFrame(outputFrame);
+  renderOutput();
+}
+
+function resetOutput() {
+  outputText = '';
+  outputTruncated = false;
+  flushOutput();
 }
 
 function currentCode(): string {
@@ -185,7 +233,8 @@ async function openProject(file: File) {
 
     const dom = Blockly.utils.xml.textToDom(parsed.blocksXml);
     runToken++;
-    targetDiv.innerHTML = '';
+    abortPythonInput();
+    resetPythonTurtle(TARGET_ID);
     workspace.clear();
     Blockly.Xml.domToWorkspace(dom, workspace);
     codeView.dispatch({ changes: { from: 0, to: codeView.state.doc.length, insert: parsed.code } });
@@ -229,10 +278,14 @@ async function run() {
   const myToken = ++runToken;
   runBtn.disabled = true;
   stopBtn.disabled = false;
+  resetOutput();
   setStatus('Выполняется…');
   try {
-    await runPythonTurtle(code, TARGET_ID, () => {}, containerSize());
+    await runPythonTurtle(code, TARGET_ID, (text) => {
+      if (myToken === runToken) appendOutput(text);
+    }, containerSize(), requestPythonInput);
     if (myToken !== runToken) return; // отменено кнопкой "Стоп" — не перетираем её статус
+    flushOutput();
     // Skulpt's turtle keyboard handlers are attached to the target container.
     // Return focus there after Run so window.listen()/onkeypress() receive keys
     // immediately instead of leaving focus on the toolbar or CodeMirror.
@@ -243,6 +296,7 @@ async function run() {
     setStatus('Готово');
   } catch (e) {
     if (myToken !== runToken) return;
+    flushOutput();
     runBtn.disabled = false;
     stopBtn.disabled = true;
     if (e instanceof PythonRunError) {
@@ -258,17 +312,23 @@ function stop() {
   // текущий прогон отменённым (runToken) и убираем рисунок, к которому он
   // больше не должен что-либо дорисовывать.
   runToken++;
-  targetDiv.innerHTML = '';
+  abortPythonInput();
+  resetPythonTurtle(TARGET_ID);
   hasDrawn = false;
   runBtn.disabled = false;
   stopBtn.disabled = true;
+  flushOutput();
   setStatus('Остановлено');
 }
 
 function clearCanvas() {
   runToken++;
-  targetDiv.innerHTML = '';
+  abortPythonInput();
+  resetPythonTurtle(TARGET_ID);
   hasDrawn = false;
+  resetOutput();
+  runBtn.disabled = false;
+  stopBtn.disabled = true;
   setStatus('Холст очищен');
 }
 
@@ -345,6 +405,7 @@ if (isProjectEmbed && window.parent !== window) {
   // клику (иначе ученик решит, что всё сдано, даже если родитель ответил
   // ошибкой сети/валидации).
   window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || event.origin !== CODELAB_ORIGIN) return;
     const data = event.data as { type?: string; taskId?: string | number; ok?: boolean; message?: string } | null;
     if (!data || data.type !== 'codelab-turtle-submit-result') return;
     if (String(data.taskId) !== String(taskId)) return;
@@ -360,6 +421,6 @@ if (isProjectEmbed && window.parent !== window) {
     }
     submitBtn.disabled = true;
     setSubmitStatus('Отправляем…');
-    window.parent.postMessage({ type: 'codelab-turtle-submit', taskId, code }, '*');
+    window.parent.postMessage({ type: 'codelab-turtle-submit', taskId, code }, CODELAB_ORIGIN);
   });
 }
