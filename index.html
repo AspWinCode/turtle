@@ -34,6 +34,11 @@
         <section id="editor-pane">
           <div id="blockly-editor"></div>
           <div id="code-editor"></div>
+          <section id="python-output" aria-labelledby="python-output-title">
+            <h2 id="python-output-title">Вывод Python</h2>
+            <p id="python-output-empty">Здесь появится результат команды <code>print()</code>.</p>
+            <pre id="python-output-log" role="log" aria-labelledby="python-output-title" tabindex="0" hidden></pre>
+          </section>
         </section>
         <section id="canvas-pane">
           <div id="turtle-canvas" tabindex="0" aria-label="Холст черепашки"></div>
@@ -41,6 +46,18 @@
         </section>
       </main>
     </div>
+    <dialog id="python-input-dialog" aria-labelledby="python-input-title">
+      <form id="python-input-form">
+        <h2 id="python-input-title"></h2>
+        <label id="python-input-label" for="python-input-value"></label>
+        <input id="python-input-value" type="text" autocomplete="off" autofocus aria-describedby="python-input-error" />
+        <p id="python-input-error" role="alert" hidden></p>
+        <div class="python-input-buttons">
+          <button id="python-input-cancel" class="action-btn" type="button">Отмена</button>
+          <button class="action-btn run" type="submit">ОК</button>
+        </div>
+      </form>
+    </dialog>
     <!-- Настоящий Python в браузере — реализует полный модуль turtle
          (forward/circle/write/Screen/... — см. README). UMD-сборки,
          поэтому обычные <script>, не ES-модули. -->

@@ -103,6 +103,7 @@ body {
 }
 
 #editor-pane {
+  --python-output-height: clamp(68px, 16vh, 124px);
   flex: 1 1 50%;
   min-width: 320px;
   border-right: 1px solid #d9e2d9;
@@ -117,7 +118,48 @@ body {
 }
 
 #code-editor {
+  bottom: var(--python-output-height);
   overflow: auto;
+}
+
+#python-output {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  height: var(--python-output-height);
+  padding: 6px 12px;
+  background: #f4f6f4;
+  border-top: 1px solid #d9e2d9;
+}
+
+#python-output[hidden] {
+  display: none;
+}
+
+#python-output-title {
+  margin: 0 0 3px;
+  font-size: 13px;
+}
+
+#python-output-empty {
+  margin: 0;
+  color: #4a5a4a;
+  font-size: 12px;
+}
+
+#python-output-log {
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
+
+#python-output-log:focus-visible {
+  outline: 2px solid #2f9e44;
+  outline-offset: -2px;
 }
 
 #canvas-pane {
@@ -208,4 +250,55 @@ body {
   #canvas-pane {
     height: 55vh;
   }
+}
+
+#python-input-dialog {
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 16px;
+  border: 1px solid #d9e2d9;
+  border-radius: 12px;
+  color: #1a2e1a;
+}
+
+#python-input-dialog::backdrop {
+  background: #10220e66;
+}
+
+#python-input-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+#python-input-label {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#python-input-value {
+  margin-top: 8px;
+  width: 100%;
+  border: 1px solid #839783;
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+}
+
+#python-input-error {
+  margin: 6px 0 0;
+  color: #b3261e;
+  font-size: 13px;
+}
+
+.python-input-buttons {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* The toolbar flex rule must not override a hidden submission group. */
+#submit-group[hidden] {
+  display: none;
 }

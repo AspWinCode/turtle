@@ -11,6 +11,8 @@
 // см. память. Поэтому: лимит подняли с запасом, а скорость по умолчанию
 // ускорили ниже (turtle.speed(6)), чтобы типичные учебные рисунки не
 // упирались в потолок вовсе.
+import type { RequestPythonInput } from './pythonInput';
+
 const EXEC_LIMIT_MS = 60000;
 
 function builtinRead(filename: string): string {
@@ -51,6 +53,27 @@ def _turtle_compat_setup(self, width=None, height=None, startx=None, starty=None
     if _turtle_compat_last_bgcolor is not None:
         _turtle_compat_original_bgcolor(self, _turtle_compat_last_bgcolor)
     return result
+
+def _turtle_compat_textinput(self, title, prompt):
+    return _turtle_browser_textinput(title, prompt)
+
+def _turtle_compat_numinput(self, title, prompt, default=None, minval=None, maxval=None):
+    return _turtle_browser_numinput(title, prompt, default, minval, maxval)
+
+def _turtle_compat_module_textinput(title, prompt):
+    return _turtle_compat.Screen().textinput(title, prompt)
+
+def _turtle_compat_module_numinput(title, prompt, default=None, minval=None, maxval=None):
+    return _turtle_compat.Screen().numinput(title, prompt, default, minval, maxval)
+
+def _turtle_compat_module_ontimer(fun, t=0):
+    return _turtle_compat.Screen().ontimer(fun, t)
+
+_turtle_compat.Screen.textinput = _turtle_compat_textinput
+_turtle_compat.Screen.numinput = _turtle_compat_numinput
+_turtle_compat.textinput = _turtle_compat_module_textinput
+_turtle_compat.numinput = _turtle_compat_module_numinput
+_turtle_compat.ontimer = _turtle_compat_module_ontimer
 
 _turtle_compat.Screen.onkeypress = _turtle_compat_onkeypress
 _turtle_compat.onkeypress = _turtle_compat_module_onkeypress
@@ -93,6 +116,14 @@ function patchTurtleRuntime() {
       'e.$onkey=function(e,t){if("function"==typeof t){var r=e;e=t,t=r}t=(t+"").toLowerCase(),e&&"function"==typeof e?(!this._keyListeners&&(this._keyListeners={}),this._keyListeners[t]=e):delete this._keyListeners[t]},',
       'e.$onkeyrelease=function(e,t){if("function"==typeof t){var r=e;e=t,t=r}t=(t+"").toLowerCase(),e&&"function"==typeof e?(!this._keyReleaseListeners&&(this._keyReleaseListeners={}),this._keyReleaseListeners[t]=e):delete this._keyReleaseListeners[t]},e.$onkeyrelease.minArgs=2,e.$onkeyrelease.co_varnames=["method","keyValue"],e.$onkey=function(e,t){if("function"==typeof t){var r=e;e=t,t=r}t=(t+"").toLowerCase(),e&&"function"==typeof e?(!this._keyListeners&&(this._keyListeners={}),this._keyListeners[t]=e):delete this._keyListeners[t]},',
     ],
+    [
+      'this._timer&&(window.clearTimeout(this._timer),this._timer=void 0),this._managers',
+      'this._timers&&(this._timers.forEach(function(e){window.clearTimeout(e)}),this._timers.clear()),this._managers',
+    ],
+    [
+      'e.$ontimer=function(e,t){this._timer&&(window.clearTimeout(this._timer),this._timer=void 0),e&&"number"==typeof t&&(this._timer=window.setTimeout(e,r(0,0|t)))},e.$ontimer.minArgs=0,e.$ontimer.co_varnames=["method","interval"]',
+      'e.$ontimer=function(e,t){if("function"!=typeof e)return;var n=this._timers||(this._timers=new Set),a=window.setTimeout(function(){n.delete(a),e()},r(0,Math.trunc(t||0)));n.add(a)},e.$ontimer.minArgs=1,e.$ontimer.co_varnames=["fun","t"]',
+    ],
   ];
 
   let patched = source;
@@ -103,6 +134,46 @@ function patchTurtleRuntime() {
     patched = patched.replace(from, to);
   }
   files[path] = patched;
+}
+
+export function resetPythonTurtle(targetId: string): void {
+  const target = document.getElementById(targetId) as (HTMLElement & {
+    turtleInstance?: { reset(): void };
+  }) | null;
+  if (!target) return;
+  // Reset the previous Screen before dropping its cache. This removes old key
+  // and mouse handlers and pending timers, not just the visible canvas nodes.
+  target.turtleInstance?.reset();
+  delete target.turtleInstance;
+  target.replaceChildren();
+}
+
+function numberOrNull(value: unknown): number | null {
+  const number = Sk.ffi.remapToJs(value);
+  return typeof number === 'number' && Number.isFinite(number) ? number : null;
+}
+
+function installBrowserInput(requestInput: RequestPythonInput) {
+  function asPythonResult(value: string | number | null) {
+    if (value === null) return Sk.builtin.none.none$;
+    return typeof value === 'number' ? new Sk.builtin.float_(value) : new Sk.builtin.str(value);
+  }
+
+  Sk.builtins._turtle_browser_textinput = new Sk.builtin.func((title, message) =>
+    Sk.misceval.promiseToSuspension(requestInput({
+      kind: 'text',
+      title: String(Sk.ffi.remapToJs(title)),
+      message: String(Sk.ffi.remapToJs(message)),
+    }).then(asPythonResult)));
+  Sk.builtins._turtle_browser_numinput = new Sk.builtin.func((title, message, initial, min, max) =>
+    Sk.misceval.promiseToSuspension(requestInput({
+      kind: 'number',
+      title: String(Sk.ffi.remapToJs(title)),
+      message: String(Sk.ffi.remapToJs(message)),
+      initial: numberOrNull(initial),
+      min: numberOrNull(min),
+      max: numberOrNull(max),
+    }).then(asPythonResult)));
 }
 
 /** targetId — id div'а, куда Skulpt вставляет свои canvas (Sk.TurtleGraphics.
@@ -118,29 +189,19 @@ export function runPythonTurtle(
   targetId: string,
   onOutput: (text: string) => void,
   size: { width: number; height: number },
+  requestInput: RequestPythonInput,
 ): Promise<void> {
-  const targetEl = document.getElementById(targetId);
-  if (targetEl) {
-    targetEl.innerHTML = '';
-    // Skulpt's turtle module (src/lib/turtle.js) кэширует свой инстанс ПРЯМО
-    // НА DOM-ЭЛЕМЕНТЕ (targetEl.turtleInstance) — и если он уже есть, при
-    // следующем "import turtle" просто вызывает turtleInstance.reset()
-    // вместо создания нового canvas с актуальными Sk.TurtleGraphics.width/
-    // height. targetEl.innerHTML='' этого свойства не трогает (оно не
-    // ребёнок DOM, а поле самого объекта), поэтому canvas навсегда
-    // застревал на размере САМОГО ПЕРВОГО запуска за всё время жизни
-    // страницы/iframe — сколько ни меняй size здесь. Без этого удаления
-    // перезапуск при ресайзе контейнера (см. ResizeObserver в main.ts)
-    // ничего не решает.
-    delete (targetEl as unknown as { turtleInstance?: unknown }).turtleInstance;
-  }
+  resetPythonTurtle(targetId);
 
   Sk.configure({
     output: onOutput,
     read: builtinRead,
     __future__: Sk.python3,
-    // Поддержка обычного Python input() через браузерный диалог.
-    inputfun: (prompt: string) => window.prompt(prompt) ?? '',
+    // Keep the previous input() cancellation behavior (empty string), but do
+    // not use browser-native prompt() from a cross-origin lesson iframe.
+    inputfun: async (prompt: string) => String(await requestInput({
+      kind: 'text', title: 'Ввод Python', message: prompt,
+    }) ?? ''),
     inputfunTakesPrompt: true,
     // ontimer() is the normal event loop for browser turtle games. Skulpt's
     // execution limit also counts timer waiting time, so a correct game would
@@ -154,6 +215,7 @@ export function runPythonTurtle(
   // области — снаружи выглядит так, будто рисунок "съезжает вверх"/обрезан.
   Sk.TurtleGraphics = { target: targetId, width: size.width, height: size.height };
   patchTurtleRuntime();
+  installBrowserInput(requestInput);
 
   // Всегда добавляем свой "import turtle" + speed(6) сверху, даже если в
   // коде уже есть свой import — повторный import в Python безопасен (модуль
